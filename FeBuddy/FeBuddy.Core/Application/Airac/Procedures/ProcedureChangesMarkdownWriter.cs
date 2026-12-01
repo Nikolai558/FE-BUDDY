@@ -19,7 +19,9 @@ namespace FeBuddy.Core.Application.Airac.Procedures;
 /// so every airport's list is complete, with a child line naming the other included airports it
 /// also serves - see <see cref="Identity"/>. Regional minimums pages can serve a hundred airports,
 /// so that line names the first few and counts the rest. A chart included only because its route
-/// has a fix in the user's facility says so on a child line, naming the first few fixes.
+/// has a fix in the user's facility says so on a child line, naming the first few fixes. A chart
+/// listed only for a change the previous mid-cycle reported (<see cref="Procedure.CarriedChange"/>)
+/// is listed as that change, with a child line naming that cycle.
 /// </remarks>
 public static class ProcedureChangesMarkdownWriter
 {
@@ -109,8 +111,11 @@ public static class ProcedureChangesMarkdownWriter
 		return path;
 	}
 
-	/// <summary>One procedure to render under one airport, with the other included airports it also serves (if any).</summary>
-	private sealed record RenderEntry(Procedure Procedure, IReadOnlyList<string> AlsoServes);
+	/// <summary>
+	/// One procedure to render under one airport, with the other included airports it also serves (if
+	/// any), and the previous mid-cycle when that cycle's change is all it's listed for.
+	/// </summary>
+	private sealed record RenderEntry(Procedure Procedure, IReadOnlyList<string> AlsoServes, string? ReportedInCycle);
 
 	private static string Title(string cycle, DateTime? fromEffectiveUtc) =>
 		fromEffectiveUtc is { } effective
@@ -173,10 +178,15 @@ public static class ProcedureChangesMarkdownWriter
 			.GroupBy(page => ProcedureNaming.PageNumber(page.ChartName))
 			.OrderBy(page => page.Key)];
 
-		IGrouping<int, ProcedurePage>? firstPage = pages.FirstOrDefault(page => page.Key == 1);
-		string[] otherPages = [.. pages.Where(page => page.Key != 1).SelectMany(page => OtherPageLinks(procedure, page, cycle, previousCycle))];
+		// The FAA publishes the compare PDF of a change the previous mid-cycle reported in that cycle's folder only.
+		string compareCycle = entry.ReportedInCycle ?? cycle;
 
-		builder.AppendLine($"{indent}- {FirstLine(procedure, firstPage, cycle, previousCycle)}");
+		IGrouping<int, ProcedurePage>? firstPage = pages.FirstOrDefault(page => page.Key == 1);
+		string[] otherPages = [.. pages
+			.Where(page => page.Key != 1)
+			.SelectMany(page => OtherPageLinks(procedure, page, cycle, compareCycle, previousCycle))];
+
+		builder.AppendLine($"{indent}- {FirstLine(procedure, firstPage, cycle, compareCycle, previousCycle)}");
 
 		if (otherPages.Length > 0)
 		{
@@ -193,6 +203,11 @@ public static class ProcedureChangesMarkdownWriter
 		{
 			builder.AppendLine($"{childIndent}- Info: The FAA removed it from this airport's list; the procedure itself " +
 				"may still be in use elsewhere.");
+		}
+
+		if (entry.ReportedInCycle is not null)
+		{
+			builder.AppendLine($"{childIndent}- *Reported in the previous mid-cycle ({entry.ReportedInCycle}).*");
 		}
 
 		// Only there when nothing but its route brought it in, at an airport outside the facility (Features #367, #371).
@@ -224,7 +239,8 @@ public static class ProcedureChangesMarkdownWriter
 	/// <c>[THRNE FOUR (RNAV)](…) (unchanged)</c>, or a re-added procedure's <c>NAME [Old](…) -> [New](…)</c>.
 	/// A procedure with no first page this cycle is just its name.
 	/// </summary>
-	private static string FirstLine(Procedure procedure, IGrouping<int, ProcedurePage>? firstPage, string cycle, string previousCycle)
+	private static string FirstLine(
+		Procedure procedure, IGrouping<int, ProcedurePage>? firstPage, string cycle, string compareCycle, string previousCycle)
 	{
 		if (firstPage is null)
 		{
@@ -236,7 +252,7 @@ public static class ProcedureChangesMarkdownWriter
 			return $"{procedure.Name} {OldToNew(procedure, firstPage, cycle, previousCycle)}";
 		}
 
-		(string? url, string? note) = PageTarget(procedure, firstPage.First(), cycle, previousCycle);
+		(string? url, string? note) = PageTarget(procedure, firstPage.First(), cycle, compareCycle, previousCycle);
 		string name = url is null ? procedure.Name : $"[{procedure.Name}]({url})";
 
 		return note is null ? name : $"{name} ({note})";
@@ -246,7 +262,8 @@ public static class ProcedureChangesMarkdownWriter
 	/// One continuation page's links, e.g. <c>[Page 2](…_cmp.pdf)</c>, <c>[Page 3 (unchanged)](…)</c>,
 	/// or a re-added procedure's <c>Page 2 [Old](…) -> [New](…)</c>. Page 2 is <c>CONT.1</c>.
 	/// </summary>
-	private static IEnumerable<string> OtherPageLinks(Procedure procedure, IGrouping<int, ProcedurePage> page, string cycle, string previousCycle)
+	private static IEnumerable<string> OtherPageLinks(
+		Procedure procedure, IGrouping<int, ProcedurePage> page, string cycle, string compareCycle, string previousCycle)
 	{
 		string label = $"Page {page.Key}";
 
@@ -258,7 +275,7 @@ public static class ProcedureChangesMarkdownWriter
 		// Normally one record; two when a joined orphan page shares its number with the procedure's own page.
 		return page.Select(record =>
 		{
-			(string? url, string? note) = PageTarget(procedure, record, cycle, previousCycle);
+			(string? url, string? note) = PageTarget(procedure, record, cycle, compareCycle, previousCycle);
 			string text = note is null ? label : $"{label} ({note})";
 
 			return url is null ? text : $"[{text}]({url})";
@@ -267,15 +284,16 @@ public static class ProcedureChangesMarkdownWriter
 
 	/// <summary>
 	/// Where one page links, by its own <c>useraction</c>, and what to note about it: a changed page
-	/// links to its compare PDF; an added one to its chart (a "new page" unless the whole procedure
-	/// is new); a deleted one to its chart in the previous cycle ("removed" unless the whole
-	/// procedure was deleted); and an unchanged one to its chart ("unchanged").
+	/// links to its compare PDF (in <paramref name="compareCycle"/>); an added one to its chart (a
+	/// "new page" unless the whole procedure is new); a deleted one to its chart in the previous cycle
+	/// ("removed" unless the whole procedure was deleted); and an unchanged one to its chart ("unchanged").
 	/// </summary>
 	/// <returns>The URL, or <see langword="null"/> when the page has none; and the note, if any.</returns>
-	private static (string? Url, string? Note) PageTarget(Procedure procedure, ProcedurePage page, string cycle, string previousCycle) =>
+	private static (string? Url, string? Note) PageTarget(
+		Procedure procedure, ProcedurePage page, string cycle, string compareCycle, string previousCycle) =>
 		page.UserAction?.Trim().ToUpperInvariant() switch
 		{
-			"C" => (DtppFiles.CompareUrl(cycle, page.PdfName), null),
+			"C" => (DtppFiles.CompareUrl(compareCycle, page.PdfName), null),
 			"A" => (DtppFiles.ChartUrl(cycle, page.PdfName), procedure.Change == ProcedureChange.New ? null : "new page"),
 			"D" => RemovedPageTarget(procedure, page, previousCycle),
 			_ => (DtppFiles.ChartUrl(cycle, page.PdfName), "unchanged"),
@@ -317,13 +335,14 @@ public static class ProcedureChangesMarkdownWriter
 	/// <summary>
 	/// Walks every included airport's included, changed procedures in document order. Each is listed
 	/// under its own airport; a chart more than one included airport lists names the others as
-	/// "Also serves", in document order.
+	/// "Also serves", in document order. A procedure listed only for the previous mid-cycle's change
+	/// is listed as that change.
 	/// </summary>
 	/// <returns>Every airport's entries, keyed by <see cref="ProcedureAirport.AptIdent"/>, plus the total change count.</returns>
 	private static (Dictionary<string, List<RenderEntry>> EntriesByAirport, int ChangeCount) BuildEntries(
 		IReadOnlyList<ProcedureAirport> orderedAirports)
 	{
-		List<(ProcedureAirport Airport, Procedure Procedure)> changed = [];
+		List<(ProcedureAirport Airport, Procedure Procedure, string? ReportedInCycle)> changed = [];
 
 		foreach (ProcedureAirport airport in orderedAirports)
 		{
@@ -331,7 +350,11 @@ public static class ProcedureChangesMarkdownWriter
 			{
 				if (procedure.Change != ProcedureChange.None)
 				{
-					changed.Add((airport, procedure));
+					changed.Add((airport, procedure, null));
+				}
+				else if (procedure.CarriedChange != ProcedureChange.None)
+				{
+					changed.Add((airport, procedure with { Change = procedure.CarriedChange }, procedure.ReportedInCycle));
 				}
 			}
 		}
@@ -339,7 +362,7 @@ public static class ProcedureChangesMarkdownWriter
 		// Every included airport that lists each chart, once each, in document order.
 		Dictionary<string, List<string>> airportsByIdentity = new(StringComparer.OrdinalIgnoreCase);
 
-		foreach ((ProcedureAirport airport, Procedure procedure) in changed)
+		foreach ((ProcedureAirport airport, Procedure procedure, _) in changed)
 		{
 			string identity = Identity(procedure);
 
@@ -357,7 +380,7 @@ public static class ProcedureChangesMarkdownWriter
 
 		Dictionary<string, List<RenderEntry>> entriesByAirport = new(StringComparer.OrdinalIgnoreCase);
 
-		foreach ((ProcedureAirport airport, Procedure procedure) in changed)
+		foreach ((ProcedureAirport airport, Procedure procedure, string? reportedInCycle) in changed)
 		{
 			IReadOnlyList<string> alsoServes = [.. airportsByIdentity[Identity(procedure)]
 				.Where(other => !other.Equals(airport.AptIdent, StringComparison.OrdinalIgnoreCase))];
@@ -368,7 +391,7 @@ public static class ProcedureChangesMarkdownWriter
 				entriesByAirport[airport.AptIdent] = entries;
 			}
 
-			entries.Add(new RenderEntry(procedure, alsoServes));
+			entries.Add(new RenderEntry(procedure, alsoServes, reportedInCycle));
 		}
 
 		return (entriesByAirport, changed.Count);

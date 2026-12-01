@@ -63,8 +63,8 @@ public static class AiracRunSummary
 			if (procedures.FilesWritten.Count > 0)
 			{
 				parts.Add($"{procedures.AirportCount:N0} airport(s) with procedure changes"
-					+ (procedures.NewCount + procedures.ChangedCount + procedures.DeletedCount > 0
-						? $", {procedures.NewCount + procedures.ChangedCount + procedures.DeletedCount} change(s)"
+					+ (procedures.NewCount + procedures.ChangedCount + procedures.DeletedCount + procedures.CarriedCount > 0
+						? $", {procedures.NewCount + procedures.ChangedCount + procedures.DeletedCount} change(s){procedures.CarriedCountNote}"
 						: string.Empty));
 			}
 

@@ -81,6 +81,29 @@ public sealed class RunResultSummaryTests : IDisposable
 	}
 
 	/// <summary>A run in which every sub-service wrote an alias file, each renamed on the File Names tab.</summary>
+	/// <summary>Procedure Charts counts this cycle's changes, then those the previous mid-cycle reported.</summary>
+	[Fact]
+	public void procedure_charts_counts_the_previous_mid_cycles_changes_apart()
+	{
+		ProcedureServiceResult procedures = new()
+		{
+			AirportCount = 4,
+			ProcedureCount = 20,
+			NewCount = 1,
+			ChangedCount = 2,
+			DeletedCount = 0,
+			ReAddedCount = 0,
+			CarriedCount = 12,
+			FilesWritten = ["Procedure_Changes.md"],
+			Messages = [],
+			Elapsed = TimeSpan.Zero,
+		};
+
+		Assert.Equal(
+			"4 airport(s), 1 new, 2 changed, 0 deleted (and 12 reported in the previous mid-cycle), 1 document(s)",
+			new ProceduresViewModel().DescribeRunResult(Run(r => r with { Procedures = procedures }))!.Summary);
+	}
+
 	private static AiracServiceResult EveryAliasFile() => Run(r => r with
 	{
 		Airports = Airports("ZOB_Airports.txt"),

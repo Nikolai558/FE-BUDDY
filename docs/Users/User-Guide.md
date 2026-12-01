@@ -255,7 +255,9 @@ different from its chart: "(unchanged)" links to a page that didn't change, "(ne
 added to a chart that isn't new, and "(removed)" to the last version of one taken off a chart that's
 still in use. A STAR at several airports is listed under each, with "Also serves" naming the
 others. A chart that's there only for its route says so: "In ZDC: its route has a fix there
-(DUCKY, OTTTO)", naming up to five. **`Procedures.json`** lists the same airports' current charts,
+(DUCKY, OTTTO)", naming up to five. A chart listed only for a change from the previous mid-cycle (the
+28-day edition the FAA publishes between its 56-day ones) says "Reported in the previous mid-cycle
+(2612)." **`Procedures.json`** lists the same airports' current charts,
 and marks those with `"includedBecause": "routeFixInFacility"` and their `facilityFixes`. Neither is
 shown for a chart at an airport in your own facility.
 

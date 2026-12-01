@@ -126,6 +126,17 @@ Procedure Charts waits for the previous cycle's d-TPP Metafile, which its change
   starts; a 404 is `NotYetPublished`, retried at the next launch, and the General tab shows the
   cycle as *partial*. `AiracCycleDataCache.GetDtppAsync` returns `null` when there is no copy, and
   Procedure Charts treats that as an advisory, not an error.
+- **The d-TPP comes in two editions**, alternating every cycle (`DtppEditions`, counted from 2613,
+  effective 2026-12-24): a 56-day edition (2611, 2613, 2702) and a 28-day mid-cycle "change notice"
+  (2612, 2701). A 28-day metafile flags every chart worked that cycle `cn_flg` Y. A 56-day one repeats
+  the previous mid-cycle's changes on its `cn_flg` Y records: from 2613 on, under the FAA's Charting
+  Notice TERM 26-07 CN, only the deletions' `D`, the rest blank; before it, the `A` and `C` too.
+  `ProcedureBuilder` carries those repeats forward: a 56-day edition's `cn_flg` Y A, C or D, and in
+  any edition a D the previous metafile already lists for the same chart page. It classifies each
+  procedure without them (`Procedure.Change`) and keeps them apart (`CarriedChange`,
+  `ReportedInCycle`). `Procedure_Changes.md` lists a procedure with only a carried change under that
+  change, noting "Reported in the previous mid-cycle (2612)."; `Procedures.json` writes it as
+  unchanged, and leaves out a carried deletion. `DtppMetafileXmlParser` reads every record as published.
 
 ## A run
 

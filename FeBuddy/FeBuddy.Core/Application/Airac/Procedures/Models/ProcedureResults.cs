@@ -40,6 +40,18 @@ public sealed record ProcedureServiceResult : ServiceResult
 	/// <summary>How many included procedures were deleted and then re-added within this cycle's metafile.</summary>
 	public required int ReAddedCount { get; init; }
 
+	/// <summary>
+	/// How many included procedures are listed only for a change the previous mid-cycle reported,
+	/// which the counts above leave out.
+	/// </summary>
+	public int CarriedCount { get; init; }
+
+	/// <summary>
+	/// What follows the change counts in a summary: e.g. <c> (and 12 reported in the previous mid-cycle)</c>,
+	/// or empty when <see cref="CarriedCount"/> is 0.
+	/// </summary>
+	public string CarriedCountNote => CarriedCount > 0 ? $" (and {CarriedCount:N0} reported in the previous mid-cycle)" : string.Empty;
+
 	/// <summary>Full paths of every document written (<c>Procedure_Changes.md</c>, <c>Procedures.json</c>).</summary>
 	public required IReadOnlyList<string> FilesWritten { get; init; }
 

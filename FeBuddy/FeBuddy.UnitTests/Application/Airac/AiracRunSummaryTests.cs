@@ -68,6 +68,24 @@ public sealed class AiracRunSummaryTests
 		Assert.Throws<ArgumentNullException>(() => AiracRunSummary.Describe("2610", null!));
 	}
 
+	/// <summary>The procedure changes counted are this cycle's; those the previous mid-cycle reported are counted apart.</summary>
+	[Fact]
+	public void the_line_counts_the_previous_mid_cycles_procedure_changes_apart()
+	{
+		AiracServiceResult everyPart = EveryPart();
+		AiracServiceResult carried = everyPart with { Procedures = everyPart.Procedures! with { CarriedCount = 12 } };
+		AiracServiceResult carriedOnly = everyPart with { Procedures = everyPart.Procedures! with { NewCount = 0, ChangedCount = 0, CarriedCount = 2 } };
+
+		Assert.Contains(
+			"4 airport(s) with procedure changes, 3 change(s) (and 12 reported in the previous mid-cycle), 50 FAA Chart Recall command(s)",
+			AiracRunSummary.Describe("2613", carried),
+			StringComparison.Ordinal);
+		Assert.Contains(
+			"4 airport(s) with procedure changes, 0 change(s) (and 2 reported in the previous mid-cycle), 50 FAA Chart Recall command(s)",
+			AiracRunSummary.Describe("2613", carriedOnly),
+			StringComparison.Ordinal);
+	}
+
 	/// <summary>
 	/// A run that didn't export the sub-services' alias files names none of them, but still counts their
 	/// commands - they are in Combined_Alias.txt - unless it stopped at the duplicate review.

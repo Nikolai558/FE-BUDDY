@@ -14,6 +14,8 @@ namespace FeBuddy.Core.Application.Airac.Procedures;
 /// <summary>
 /// Writes <c>Procedures.json</c>: every included airport's current procedures (deleted procedures
 /// are left out - they belong in <c>Procedure_Changes.md</c> instead), for another tool to consume.
+/// Its changes are this cycle's own: a procedure listed only for the previous mid-cycle's change is
+/// written as unchanged, or left out when that change was its deletion.
 /// </summary>
 /// <remarks>
 /// Unlike the Markdown document, a shared STAR is written under every included airport that serves
@@ -91,7 +93,8 @@ public static class ProceduresJsonWriter
 
 		foreach (Procedure procedure in airport.Procedures)
 		{
-			if (procedure.Change == ProcedureChange.Deleted)
+			// Deleted this cycle, or by the previous mid-cycle.
+			if (procedure.Change == ProcedureChange.Deleted || procedure.CarriedChange == ProcedureChange.Deleted)
 			{
 				continue;
 			}
@@ -161,7 +164,8 @@ public static class ProceduresJsonWriter
 			}
 		}
 
-		if (fields.Contains(ProcedureJsonField.CompareUrl))
+		// A procedure listed only for the previous mid-cycle's change is unchanged this cycle, so has none.
+		if (fields.Contains(ProcedureJsonField.CompareUrl) && procedure.Change != ProcedureChange.None)
 		{
 			// The FAA publishes a compare PDF only for a page it marks changed: compareUrl is always
 			// the first page's, and continuationCompareUrls the changed continuation pages', in order.

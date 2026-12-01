@@ -21,6 +21,17 @@ FE-BUDDY 2.x's history is in the [2.x change log](https://github.com/Nikolai558/
 
 ---
 
+## 3.0.0-beta.16
+### AIRAC Service
+- Procedure Charts: In response to the
+  [29OCT2026 FAA Charting Notice](https://www.faa.gov/air_traffic/flight_info/aeronav/safety_alerts/media/TERM_26-07_CN_XML_mod_useraction_where_cn_flg_is_Y.pdf) 
+  in a 56-day d-TPP cycle, changes the FAA already reported in the previous 28-day mid-cycle no
+  longer count as this cycle's. `Procedure_Changes.md` still lists them, noting
+  "Reported in the previous mid-cycle (2612).", and `Procedures.json` shows them as unchanged.
+  A chart deleted and re-added in the mid-cycle is no longer listed as deleted.
+
+---
+
 ## 3.0.0-beta.15
 ### Updates
 - Feature #399 - Before **Go back now** installs an older release, the update window names the

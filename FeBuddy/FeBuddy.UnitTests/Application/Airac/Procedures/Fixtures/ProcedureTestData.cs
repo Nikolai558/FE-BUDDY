@@ -172,7 +172,10 @@ internal static class ProcedureTestData
 			Alnum = alnum,
 		};
 
-	/// <summary>Builds one <c>record</c> row (a chart page); <paramref name="airportName"/> is the airport it is listed under.</summary>
+	/// <summary>
+	/// Builds one <c>record</c> row (a chart page); <paramref name="airportName"/> is the airport it is
+	/// listed under, and <paramref name="cnFlg"/> its change notice flag.
+	/// </summary>
 	public static DtppMetafileXmlDataModel.Record RecordRow(
 		string aptIdent,
 		int chartSeq,
@@ -185,7 +188,8 @@ internal static class ProcedureTestData
 		string? amdtNum = null,
 		string? amdtDate = null,
 		string? faanfd18 = null,
-		string airportName = "") =>
+		string airportName = "",
+		string cnFlg = "N") =>
 		new()
 		{
 			AptIdent = aptIdent,
@@ -205,7 +209,7 @@ internal static class ProcedureTestData
 			Volume = string.Empty,
 			AirportName = airportName,
 			Military = "N",
-			CnFlg = "N",
+			CnFlg = cnFlg,
 			TwoColored = "N",
 		};
 

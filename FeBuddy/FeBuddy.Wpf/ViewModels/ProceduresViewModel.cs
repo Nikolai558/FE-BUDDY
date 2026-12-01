@@ -876,7 +876,7 @@ public sealed class ProceduresViewModel : GeojsonSubServiceViewModel, ISubServic
 		if (procedures.FilesWritten.Count > 0)
 		{
 			parts.Add($"{procedures.AirportCount:N0} airport(s), {procedures.NewCount} new, "
-				+ $"{procedures.ChangedCount} changed, {procedures.DeletedCount} deleted, {procedures.FilesWritten.Count} document(s)");
+				+ $"{procedures.ChangedCount} changed, {procedures.DeletedCount} deleted{procedures.CarriedCountNote}, {procedures.FilesWritten.Count} document(s)");
 		}
 
 		if (result.DescribeAliasCommands(procedures.AliasFilePath, procedures.AliasCommandCount, $"command(s) for {procedures.AliasAirportCount:N0} airport(s)")

@@ -22,10 +22,31 @@ public sealed record Procedure
 	/// <c>procuid</c>, under its own name (e.g. <c>MINNEAPOLIS NINE, CONT.1</c> in
 	/// <c>MINNEAPOLIS ONE</c>).
 	/// </summary>
+	/// <remarks>
+	/// A page the previous mid-cycle deleted (see <see cref="CarriedChange"/>) is listed only when that
+	/// deletion is all the procedure is listed for, and not beside a page with the same number; any
+	/// other repeated action shows only then too.
+	/// </remarks>
 	public required IReadOnlyList<ProcedurePage> Pages { get; init; }
 
-	/// <summary>How the procedure changed this cycle.</summary>
+	/// <summary>How the procedure changed this cycle, leaving out what the previous mid-cycle already reported.</summary>
 	public required ProcedureChange Change { get; init; }
+
+	/// <summary>
+	/// The change the procedure's repeats of the previous mid-cycle stand for: a 56-day metafile's
+	/// <c>cn_flg</c> Y records, and deletions the previous metafile already listed.
+	/// <see cref="ProcedureChange.Deleted"/> when every page is a repeated deletion,
+	/// <see cref="ProcedureChange.New"/> when its first page is a repeated addition and every repeat is
+	/// one, <see cref="ProcedureChange.Changed"/> for any other, and <see cref="ProcedureChange.None"/>
+	/// with no repeats.
+	/// </summary>
+	public ProcedureChange CarriedChange { get; init; }
+
+	/// <summary>
+	/// The previous cycle's ID, e.g. <c>2612</c>, when <see cref="CarriedChange"/> isn't
+	/// <see cref="ProcedureChange.None"/>; <see langword="null"/> otherwise.
+	/// </summary>
+	public string? ReportedInCycle { get; init; }
 
 	/// <summary>
 	/// The main page's current PDF name, or <see langword="null"/> when <see cref="Change"/> is

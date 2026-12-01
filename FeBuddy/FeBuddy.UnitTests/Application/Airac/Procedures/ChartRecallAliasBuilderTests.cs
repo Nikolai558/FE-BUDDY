@@ -37,6 +37,33 @@ public sealed class ChartRecallAliasBuilderTests
 	public void build_rejects_a_null_metafile() =>
 		Assert.Throws<ArgumentNullException>(() => ChartRecallAliasBuilder.Build(null!));
 
+	/// <summary>
+	/// A 56-day metafile's repeats of the previous mid-cycle make no difference: a repeated deletion gets
+	/// no command, as any deletion; a chart the mid-cycle added, or deleted and re-added, gets its own.
+	/// </summary>
+	[Fact]
+	public void a_fifty_six_day_metafiles_repeats_of_the_mid_cycle_give_the_commands_any_chart_would()
+	{
+		DtppRecord[] records =
+		[
+			ProcedureTestData.RecordRow("END", 50750, "IAP", "ILS OR LOC RWY 17C", "00135IL17C.PDF", procUid: 42731, airportName: "VANCE AFB", cnFlg: "Y"),
+			ProcedureTestData.RecordRow("END", 50750, "IAP", "ILS OR LOC RWY 17R", "DELETED_JOB.PDF", userAction: "D", procUid: 41479, airportName: "VANCE AFB", cnFlg: "Y"),
+			ProcedureTestData.RecordRow("END", 53525, "IAP", "RNAV (GPS) RWY 17L", "DELETED_JOB.PDF", userAction: "D", procUid: 30001, airportName: "VANCE AFB", cnFlg: "Y"),
+			ProcedureTestData.RecordRow("END", 53525, "IAP", "RNAV (GPS) RWY 17L", "00135R17L.PDF", procUid: 30001, airportName: "VANCE AFB", cnFlg: "Y"),
+		];
+
+		ChartRecallBuildResult result = ChartRecallAliasBuilder.Build(
+			ProcedureTestData.Dtpp("2613", records: records, fromEffectiveUtc: new DateTime(2026, 12, 24, 9, 1, 0, DateTimeKind.Utc)));
+
+		Assert.Equal(
+			[
+				".endI17Cc .OPENURL https://aeronav.faa.gov/d-tpp/2613/00135IL17C.PDF  ; VANCE AFB-ILS OR LOC RWY 17C",
+				".endL17Cc .OPENURL https://aeronav.faa.gov/d-tpp/2613/00135IL17C.PDF  ; VANCE AFB-ILS OR LOC RWY 17C",
+				".endR17Lc .OPENURL https://aeronav.faa.gov/d-tpp/2613/00135R17L.PDF  ; VANCE AFB-RNAV (GPS) RWY 17L",
+			],
+			result.Lines.Select(line => line.Text));
+	}
+
 	[Fact]
 	public void each_code_becomes_an_openurl_line_with_the_airport_in_lower_case_and_a_trailing_c()
 	{

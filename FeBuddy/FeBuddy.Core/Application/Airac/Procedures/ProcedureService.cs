@@ -4,6 +4,7 @@ using FeBuddy.Core.Application.Airac.Models;
 using FeBuddy.Core.Application.Airac.Procedures.Models;
 using FeBuddy.Core.Application.Models;
 using FeBuddy.Core.Application.Settings;
+using FeBuddy.Core.Domain.Airac.Models;
 using FeBuddy.Core.Domain.Procedures.Models;
 using FeBuddy.Core.Infrastructure.Dtpp.Models;
 using FeBuddy.Core.Infrastructure.Logging;
@@ -51,6 +52,10 @@ public static class ProcedureService
 	/// had (see <see cref="ProceduresWithFixInFacility"/>), or <see langword="null"/> when it isn't loaded -
 	/// this cycle's routes are then the only ones checked.
 	/// </param>
+	/// <param name="selectedCycle">
+	/// The cycle <paramref name="dtpp"/> is for, or <see langword="null"/> when unknown: what tells a
+	/// 56-day edition when the metafile's own effective date didn't parse (see <see cref="ProcedureBuilder.Build"/>).
+	/// </param>
 	/// <returns>What was built and written, plus timing and every message collected along the way.</returns>
 	/// <exception cref="ArgumentException">Thrown when a required setting is missing or invalid.</exception>
 	/// <exception cref="InvalidOperationException">
@@ -63,7 +68,8 @@ public static class ProcedureService
 		DtppMetafileDataCollection? previousDtpp,
 		IReadOnlyDictionary<string, string> procedureSettings,
 		OutputFileNames? fileNames = null,
-		NasrCsvDataCollection? previousNasr = null)
+		NasrCsvDataCollection? previousNasr = null,
+		AiracCycleInfo? selectedCycle = null)
 	{
 		ArgumentNullException.ThrowIfNull(nasr);
 		ArgumentNullException.ThrowIfNull(procedureSettings);
@@ -88,7 +94,7 @@ public static class ProcedureService
 		}
 
 		DocumentOutcome documents = settings.GenerateChangesDocument || settings.GenerateProceduresJson
-			? WriteDocuments(nasr, previousNasr, dtpp, previousDtpp, settings, messages)
+			? WriteDocuments(nasr, previousNasr, dtpp, previousDtpp, selectedCycle, settings, messages)
 			: DocumentOutcome.None;
 
 		AliasOutcome? alias = settings.GenerateAliasFile
@@ -139,10 +145,11 @@ public static class ProcedureService
 		NasrCsvDataCollection? previousNasr,
 		DtppMetafileDataCollection dtpp,
 		DtppMetafileDataCollection? previousDtpp,
+		AiracCycleInfo? selectedCycle,
 		ProcedureSettings settings,
 		List<ServiceMessage> messages)
 	{
-		ProcedureBuildResult buildResult = ProcedureBuilder.Build(nasr, dtpp, previousDtpp);
+		ProcedureBuildResult buildResult = ProcedureBuilder.Build(nasr, dtpp, previousDtpp, selectedCycle);
 
 		IReadOnlyDictionary<Procedure, FacilityFixMatch>? facilityFixes = settings.IncludeProceduresWithFixInFacility
 			? FindFacilityFixes(nasr, previousNasr, buildResult.Airports, settings, messages)
@@ -165,6 +172,7 @@ public static class ProcedureService
 		int changedCount = 0;
 		int deletedCount = 0;
 		int reAddedCount = 0;
+		int carriedCount = 0;
 		int procedureCount = 0;
 		bool hasDeletedOrReAdded = false;
 
@@ -191,6 +199,9 @@ public static class ProcedureService
 						changedCount++;
 						hasDeletedOrReAdded = true;
 						break;
+					case ProcedureChange.None when procedure.CarriedChange != ProcedureChange.None:
+						carriedCount++;
+						break;
 				}
 			}
 		}
@@ -214,7 +225,7 @@ public static class ProcedureService
 			filesWritten.Add(ProceduresJsonWriter.Generate(included, settings, dtpp));
 		}
 
-		return new DocumentOutcome(included.Count, procedureCount, newCount, changedCount, deletedCount, reAddedCount, filesWritten);
+		return new DocumentOutcome(included.Count, procedureCount, newCount, changedCount, deletedCount, reAddedCount, carriedCount, filesWritten);
 	}
 
 	/// <summary>Builds and writes <c>Faa_Chart_Recall.txt</c> for every airport in the metafile.</summary>
@@ -252,6 +263,7 @@ public static class ProcedureService
 			ChangedCount = documents.ChangedCount,
 			DeletedCount = documents.DeletedCount,
 			ReAddedCount = documents.ReAddedCount,
+			CarriedCount = documents.CarriedCount,
 			FilesWritten = documents.FilesWritten,
 			AliasFilePath = alias?.FilePath,
 			AliasCommandCount = alias?.CommandCount ?? 0,
@@ -267,10 +279,11 @@ public static class ProcedureService
 		int ChangedCount,
 		int DeletedCount,
 		int ReAddedCount,
+		int CarriedCount,
 		IReadOnlyList<string> FilesWritten)
 	{
 		/// <summary>No document was requested, or there was no metafile to write one from.</summary>
-		public static DocumentOutcome None { get; } = new(0, 0, 0, 0, 0, 0, []);
+		public static DocumentOutcome None { get; } = new(0, 0, 0, 0, 0, 0, 0, []);
 	}
 
 	/// <summary>Where the alias file was written, and what it holds.</summary>

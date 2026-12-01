@@ -129,6 +129,32 @@ public sealed class ProcedureServiceFixInFacilityTests : IDisposable
 	}
 
 	/// <summary>
+	/// A neighbor's chart listed only for the previous mid-cycle's change - deleted and re-added in 2612,
+	/// repeated in 2613 - is listed with the note, as well as the fix that brought it in.
+	/// </summary>
+	[Fact]
+	public void a_neighbors_chart_with_only_a_change_from_the_previous_mid_cycle_gets_the_note()
+	{
+		DtppMetafileDataCollection dtpp = ProcedureTestData.Dtpp("2613",
+			airports: [ProcedureTestData.AirportRow("PHL", alnum: 2)],
+			records:
+			[
+				ProcedureTestData.RecordRow("PHL", 20, "STR", "JIIMS FOUR (RNAV)", "DELETED_JOB.PDF", userAction: "D", faanfd18: "WEVVE.JIIMS4", cnFlg: "Y"),
+				ProcedureTestData.RecordRow("PHL", 20, "STR", "JIIMS FOUR (RNAV)", "00178JIIMS.PDF", faanfd18: "WEVVE.JIIMS4", cnFlg: "Y"),
+			],
+			fromEffectiveUtc: new DateTime(2026, 12, 24, 9, 1, 0, DateTimeKind.Utc));
+
+		ProcedureService.Run(Nasr(), dtpp, null, Settings(("GenerateAliasFile", "N")));
+
+		Assert.Contains(
+			"- PHL\r\n" +
+			"  - [JIIMS FOUR (RNAV)](https://aeronav.faa.gov/d-tpp/2613/00178JIIMS.PDF) (unchanged)\r\n" +
+			"    - *Reported in the previous mid-cycle (2612).*\r\n" +
+			"    - In ZDC: its route has a fix there (DUCKY)\r\n",
+			Markdown());
+	}
+
+	/// <summary>
 	/// With no area, IAD's TRISH FIVE comes in for its route too, but IAD is in ZDC, so neither document
 	/// labels it; the neighbors' charts keep their label (Feature #371).
 	/// </summary>

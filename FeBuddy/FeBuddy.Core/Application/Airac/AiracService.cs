@@ -439,8 +439,10 @@ public static class AiracService
 
 		ProcedureServiceResult? proceduresResult = await RunSubServiceAsync(
 			settings.Procedures, "Procedure Charts", "Building procedure publication documents",
-			block => ProcedureService.Run(nasrData, supplementalData.Dtpp, supplementalData.PreviousDtpp, block, runFileNames, supplementalData.PreviousNasr),
-			result => $"{result.AirportCount} airport(s), {result.NewCount + result.ChangedCount + result.DeletedCount} change(s), {result.FilesWritten.Count} document(s)"
+			block => ProcedureService.Run(
+				nasrData, supplementalData.Dtpp, supplementalData.PreviousDtpp, block, runFileNames, supplementalData.PreviousNasr, settings.SelectedCycle),
+			result => $"{result.AirportCount} airport(s), {result.NewCount + result.ChangedCount + result.DeletedCount} change(s){result.CarriedCountNote}, "
+				+ $"{result.FilesWritten.Count} document(s)"
 				+ (result.AliasFilePath is not null ? $", {result.AliasCommandCount} FAA Chart Recall command(s)" : string.Empty)).ConfigureAwait(false);
 
 		TelephonyServiceResult? telephonyResult = await RunSubServiceAsync(

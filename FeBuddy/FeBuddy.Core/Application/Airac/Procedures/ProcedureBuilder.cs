@@ -1,6 +1,8 @@
 using System.Globalization;
 
 using FeBuddy.Core.Application.Airac.Procedures.Models;
+using FeBuddy.Core.Domain.Airac;
+using FeBuddy.Core.Domain.Airac.Models;
 using FeBuddy.Core.Domain.Procedures;
 using FeBuddy.Core.Domain.Procedures.Models;
 using FeBuddy.Core.Infrastructure.Dtpp;
@@ -20,9 +22,16 @@ namespace FeBuddy.Core.Application.Airac.Procedures;
 /// metafile.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Everything is built once, for the whole metafile, before <c>ProcedureSelection</c> applies the
 /// user's facility/ROI/airport/procedure picks - the same "build everything, filter downstream"
 /// shape every other AIRAC sub-service builder follows.
+/// </para>
+/// <para>
+/// A 56-day metafile repeats the previous mid-cycle's changes on its <c>cn_flg</c> Y records (see
+/// <see cref="DtppEditions"/>). Those repeats are carried forward: they don't count as this cycle's
+/// changes, and the procedure records them in <see cref="Procedure.CarriedChange"/> instead.
+/// </para>
 /// </remarks>
 public static class ProcedureBuilder
 {
@@ -36,9 +45,18 @@ public static class ProcedureBuilder
 	/// available - a deleted or re-added procedure's <see cref="Procedure.PreviousPdfName"/> is then
 	/// always <see langword="null"/>, and every procedure's <see cref="Procedure.PreviousPages"/> empty.
 	/// </param>
+	/// <param name="selectedCycle">
+	/// The cycle <paramref name="dtpp"/> is for: its effective date tells a 56-day edition from a 28-day
+	/// one when the metafile's own <c>from_edate</c> didn't parse, and the cycle before it names the
+	/// previous mid-cycle without <paramref name="previousDtpp"/>. <see langword="null"/> when unknown.
+	/// </param>
 	/// <returns>Every airport, in metafile file order.</returns>
 	/// <exception cref="InvalidOperationException">Thrown when <paramref name="nasr"/>.Apt or .ClsArsp has not been parsed.</exception>
-	public static ProcedureBuildResult Build(NasrCsvDataCollection nasr, DtppMetafileDataCollection dtpp, DtppMetafileDataCollection? previousDtpp)
+	public static ProcedureBuildResult Build(
+		NasrCsvDataCollection nasr,
+		DtppMetafileDataCollection dtpp,
+		DtppMetafileDataCollection? previousDtpp,
+		AiracCycleInfo? selectedCycle = null)
 	{
 		ArgumentNullException.ThrowIfNull(nasr);
 		ArgumentNullException.ThrowIfNull(dtpp);
@@ -77,6 +95,8 @@ public static class ProcedureBuilder
 		ILookup<string, DtppRecord>? previousRecordsByAirport = previousDtpp?.Records
 			.ToLookup(record => record.AptIdent, StringComparer.OrdinalIgnoreCase);
 
+		CarriedForward carriedForward = FindCarriedForward(dtpp, previousDtpp, selectedCycle);
+
 		List<ProcedureAirport> airports = new(dtpp.Airports.Count);
 
 		foreach (DtppAirport airportRow in dtpp.Airports)
@@ -104,18 +124,91 @@ public static class ProcedureBuilder
 				AirspaceClass = airspaceClass,
 				Latitude = aptBase?.BaseLatDecimal,
 				Longitude = aptBase?.BaseLongDecimal,
-				Procedures = BuildProcedures(ownRecords, previousOwnRecords),
+				Procedures = BuildProcedures(ownRecords, previousOwnRecords, carriedForward),
 			});
 		}
 
 		return new ProcedureBuildResult(airports);
 	}
 
+	/// <summary>The records that repeat the previous mid-cycle's changes, and that cycle's ID.</summary>
+	private sealed record CarriedForward(HashSet<DtppRecord> Records, string? PreviousCycle)
+	{
+		public bool Contains(DtppRecord record) => Records.Contains(record);
+
+		/// <summary>Whether the record repeats the previous mid-cycle's deletion: a page already gone.</summary>
+		public bool IsDeletion(DtppRecord record) => Records.Contains(record) && HasAction(record, "D");
+	}
+
+	/// <summary>
+	/// Finds the records that repeat the previous mid-cycle's changes instead of making changes of
+	/// their own: in a 56-day edition, every <c>cn_flg</c> Y record with an A, C or D; and in any
+	/// edition, a D the previous metafile already lists for the same chart page at the same airport,
+	/// so a repeated deletion is caught however the edition is worked out. In a 28-day edition, every
+	/// other A, C and D is this cycle's own.
+	/// </summary>
+	private static CarriedForward FindCarriedForward(
+		DtppMetafileDataCollection dtpp, DtppMetafileDataCollection? previousDtpp, AiracCycleInfo? selectedCycle)
+	{
+		DateOnly? effectiveDate = dtpp.FromEffectiveUtc is { } fromEffective
+			? DateOnly.FromDateTime(fromEffective)
+			: selectedCycle?.EffectiveDateUtc;
+
+		bool isFiftySixDay = effectiveDate is { } date && DtppEditions.IsFiftySixDay(date);
+
+		HashSet<string> previousDeletions = new(StringComparer.OrdinalIgnoreCase);
+
+		foreach (DtppRecord record in previousDtpp?.Records ?? [])
+		{
+			if (HasAction(record, "D"))
+			{
+				previousDeletions.UnionWith(ChartPageKeys(record));
+			}
+		}
+
+		HashSet<DtppRecord> carried = new(ReferenceEqualityComparer.Instance);
+
+		foreach (DtppRecord record in dtpp.Records)
+		{
+			bool repeatsChangeNotice = isFiftySixDay
+				&& IsYes(record.CnFlg)
+				&& ActionToChange(record.UserAction ?? string.Empty) != ProcedureChange.None;
+
+			if (repeatsChangeNotice || (HasAction(record, "D") && ChartPageKeys(record).Any(previousDeletions.Contains)))
+			{
+				carried.Add(record);
+			}
+		}
+
+		string? previousCycle = previousDtpp?.Cycle
+			?? (effectiveDate is { } current ? AiracCycleResolver.GetCycle(AiracCyclePosition.Previous, current).AiracCycleId : null);
+
+		return new CarriedForward(carried, previousCycle);
+	}
+
+	/// <summary>
+	/// What one chart page is known by at its airport: its chart code, base name and page number; and
+	/// its <c>procuid</c> and page number. The page number keeps a page deleted last cycle from
+	/// matching another page of the same procedure deleted this cycle.
+	/// </summary>
+	private static IEnumerable<string> ChartPageKeys(DtppRecord record)
+	{
+		int page = ProcedureNaming.PageNumber(record.ChartName);
+
+		yield return $"{record.AptIdent}|{record.ChartCode}|{ProcedureNaming.BaseName(record.ChartName)}|{page}";
+
+		if (record.ProcUid is { } procUid)
+		{
+			yield return $"{record.AptIdent}|{procUid}|{page}";
+		}
+	}
+
 	/// <summary>
 	/// Groups one airport's records by normalized base name, joins each orphan continuation page to
 	/// its procedure, and classifies each group.
 	/// </summary>
-	private static List<Procedure> BuildProcedures(IReadOnlyList<DtppRecord> records, IReadOnlyList<DtppRecord>? previousRecords)
+	private static List<Procedure> BuildProcedures(
+		IReadOnlyList<DtppRecord> records, IReadOnlyList<DtppRecord>? previousRecords, CarriedForward carriedForward)
 	{
 		Dictionary<string, List<DtppRecord>> groupsByName = new(StringComparer.OrdinalIgnoreCase);
 		List<string> order = [];
@@ -136,7 +229,7 @@ public static class ProcedureBuilder
 
 		JoinOrphanPages(groupsByName, order);
 
-		return [.. order.Select(baseName => BuildProcedure(baseName, groupsByName[baseName], previousRecords))];
+		return [.. order.Select(baseName => BuildProcedure(baseName, groupsByName[baseName], previousRecords, carriedForward))];
 	}
 
 	/// <summary>
@@ -174,32 +267,40 @@ public static class ProcedureBuilder
 	}
 
 	/// <summary>Classifies one group's pages into a single <see cref="Procedure"/>.</summary>
-	private static Procedure BuildProcedure(string baseName, List<DtppRecord> group, IReadOnlyList<DtppRecord>? previousRecords)
+	private static Procedure BuildProcedure(
+		string baseName, List<DtppRecord> group, IReadOnlyList<DtppRecord>? previousRecords, CarriedForward carriedForward)
 	{
 		// Page order, whatever the metafile's: OrderBy is stable, so a re-added page keeps its
 		// records in file order.
 		List<DtppRecord> pages = [.. group.OrderBy(record => ProcedureNaming.PageNumber(record.ChartName))];
-		List<DtppRecord> mainPages = [.. pages.Where(record => !ProcedureNaming.IsContinuation(record.ChartName))];
+
+		// The previous mid-cycle's changes aren't this cycle's: a page it deleted is already gone, and
+		// any other action it reported counts as none.
+		List<DtppRecord> livePages = [.. pages.Where(record => !carriedForward.IsDeletion(record))];
+		string? Action(DtppRecord record) => carriedForward.Contains(record) ? null : record.UserAction;
+		bool Has(DtppRecord record, string action) => string.Equals(Action(record), action, StringComparison.OrdinalIgnoreCase);
+
+		List<DtppRecord> mainPages = [.. livePages.Where(record => !ProcedureNaming.IsContinuation(record.ChartName))];
 		DtppRecord? mainPage = mainPages.Count > 0 ? mainPages[0] : null;
 
-		DtppRecord? changedContinuation = pages.FirstOrDefault(record =>
-			ProcedureNaming.IsContinuation(record.ChartName) && !string.IsNullOrEmpty(record.UserAction));
+		DtppRecord? changedContinuation = livePages.FirstOrDefault(record =>
+			ProcedureNaming.IsContinuation(record.ChartName) && !string.IsNullOrEmpty(Action(record)));
 
 		ProcedureChange change;
 		DtppRecord? currentRecord;
 		DtppRecord? deletedRecord = null;
 
-		if (mainPages.Any(record => HasAction(record, "D")) && mainPages.Any(record => HasAction(record, "A")))
+		if (mainPages.Any(record => Has(record, "D")) && mainPages.Any(record => Has(record, "A")))
 		{
 			// Deleted then re-added within this same metafile: the "A" main page is the chart going
 			// forward.
 			change = ProcedureChange.ReAdded;
-			currentRecord = mainPages.First(record => HasAction(record, "A"));
-			deletedRecord = mainPages.First(record => HasAction(record, "D"));
+			currentRecord = mainPages.First(record => Has(record, "A"));
+			deletedRecord = mainPages.First(record => Has(record, "D"));
 		}
-		else if (mainPage is not null && !string.IsNullOrEmpty(mainPage.UserAction))
+		else if (mainPage is not null && Action(mainPage) is { Length: > 0 } mainAction)
 		{
-			change = ActionToChange(mainPage.UserAction);
+			change = ActionToChange(mainAction);
 			currentRecord = change == ProcedureChange.Deleted ? null : mainPage;
 			deletedRecord = change == ProcedureChange.Deleted ? mainPage : null;
 		}
@@ -207,7 +308,7 @@ public static class ProcedureBuilder
 		{
 			// Only a continuation page changed, was added or was removed, and the procedure carries
 			// on: it is Changed, and each page says what happened to it.
-			change = ActionToChange(changedContinuation.UserAction!) == ProcedureChange.None
+			change = ActionToChange(Action(changedContinuation)!) == ProcedureChange.None
 				? ProcedureChange.None
 				: ProcedureChange.Changed;
 			currentRecord = mainPage;
@@ -216,37 +317,54 @@ public static class ProcedureBuilder
 		{
 			// Continuation pages with no main page this cycle and no procedure to join: the page's
 			// own change.
-			change = ActionToChange(changedContinuation.UserAction!);
+			change = ActionToChange(Action(changedContinuation)!);
 			currentRecord = null;
 			deletedRecord = change == ProcedureChange.Deleted ? changedContinuation : null;
 		}
 		else
 		{
+			// No current record when every page is one the previous mid-cycle deleted.
 			change = ProcedureChange.None;
-			currentRecord = mainPage ?? pages[0];
+			currentRecord = mainPage ?? livePages.FirstOrDefault();
 		}
 
-		// With no current record, the procedure is a deleted main page or changed continuation pages.
-		DtppRecord infoRecord = currentRecord ?? mainPage ?? changedContinuation!;
+		ProcedureChange carriedChange = CarriedChange(pages, livePages, carriedForward);
+		bool isCarriedOnly = change == ProcedureChange.None && carriedChange != ProcedureChange.None;
 
-		IReadOnlyList<ProcedurePage> previousPages = previousRecords is not null && pages.Any(record => HasAction(record, "D"))
-			? FindPreviousPages(previousRecords, pages, baseName, infoRecord.ProcUid)
+		// Listed only for the previous mid-cycle's change, it shows that change as reported, less a
+		// deleted page whose number a current page has: deleted and re-added in that mid-cycle.
+		List<DtppRecord> shownPages = isCarriedOnly
+			? [.. pages.Where(record => !carriedForward.IsDeletion(record) || !livePages.Any(live =>
+				ProcedureNaming.PageNumber(live.ChartName) == ProcedureNaming.PageNumber(record.ChartName)))]
+			: livePages;
+
+		// With no current record, the procedure is a deleted main page, changed continuation pages, or
+		// pages the previous mid-cycle deleted.
+		DtppRecord infoRecord = currentRecord ?? mainPage ?? changedContinuation ?? pages[0];
+
+		IReadOnlyList<ProcedurePage> previousPages = previousRecords is not null && livePages.Any(record => Has(record, "D"))
+			? FindPreviousPages(previousRecords, livePages, baseName, infoRecord.ProcUid)
 			: [];
 
 		string? previousPdfName = change is ProcedureChange.Deleted or ProcedureChange.ReAdded
 			? previousPages.FirstOrDefault(page => !ProcedureNaming.IsContinuation(page.ChartName))?.PdfName
 			: null;
 
-		bool isRemovedFromAirportOnly = deletedRecord is not null
-			&& string.Equals(deletedRecord.PdfName, DtppFiles.DeletedFromAirportPdfName, StringComparison.OrdinalIgnoreCase);
+		DtppRecord? removedRecord = deletedRecord ?? (carriedChange == ProcedureChange.Deleted ? pages[0] : null);
+
+		bool isRemovedFromAirportOnly = removedRecord is not null
+			&& string.Equals(removedRecord.PdfName, DtppFiles.DeletedFromAirportPdfName, StringComparison.OrdinalIgnoreCase);
 
 		return new Procedure
 		{
 			Name = baseName,
 			ChartCode = group[0].ChartCode,
 			ChartSeq = group[0].ChartSeq,
-			Pages = [.. pages.Select(record => new ProcedurePage(record.ChartName, record.PdfName, record.UserAction))],
+			Pages = [.. shownPages.Select(record =>
+				new ProcedurePage(record.ChartName, record.PdfName, isCarriedOnly ? record.UserAction : Action(record)))],
 			Change = change,
+			CarriedChange = carriedChange,
+			ReportedInCycle = carriedChange == ProcedureChange.None ? null : carriedForward.PreviousCycle,
 			CurrentPdfName = currentRecord?.PdfName,
 			PreviousPdfName = previousPdfName,
 			PreviousPages = previousPages,
@@ -257,6 +375,31 @@ public static class ProcedureBuilder
 			ComputerCode = Normalize(infoRecord.Faanfd18),
 			Civil = Normalize(infoRecord.Civil),
 		};
+	}
+
+	/// <summary>
+	/// What a procedure's repeats of the previous mid-cycle stand for: Deleted when nothing else is
+	/// left, New when every repeat is an addition and its first page is one, Changed for any other
+	/// (a repeated change, a page re-added after a repeated deletion, or a repeated addition of a
+	/// later page), and None without repeats.
+	/// </summary>
+	private static ProcedureChange CarriedChange(List<DtppRecord> pages, List<DtppRecord> livePages, CarriedForward carriedForward)
+	{
+		List<DtppRecord> carried = [.. pages.Where(carriedForward.Contains)];
+
+		if (carried.Count == 0)
+		{
+			return ProcedureChange.None;
+		}
+
+		if (livePages.Count == 0)
+		{
+			return ProcedureChange.Deleted;
+		}
+
+		return carried.All(record => HasAction(record, "A")) && carriedForward.Contains(livePages[0])
+			? ProcedureChange.New
+			: ProcedureChange.Changed;
 	}
 
 	/// <summary>

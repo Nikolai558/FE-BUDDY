@@ -623,9 +623,10 @@ public sealed class ProcedureBuilderTests
 		DtppMetafileDataCollection dtpp = ProcedureTestData.Dtpp("2611",
 			airports: [ProcedureTestData.AirportRow("AAA")],
 			records: [ProcedureTestData.RecordRow("AAA", 1, "IAP", "ILS RWY 1", DtppFiles.DeletedChartPdfName, userAction: "D", procUid: 9)]);
+		// No "D" on the placeholder: with one, this cycle's "D" would repeat the previous cycle's deletion.
 		DtppMetafileDataCollection previousDtpp = ProcedureTestData.Dtpp("2610", records:
 		[
-			ProcedureTestData.RecordRow("AAA", 1, "IAP", "ILS RWY 1", DtppFiles.DeletedChartPdfName, userAction: "D", procUid: 9),
+			ProcedureTestData.RecordRow("AAA", 1, "IAP", "ILS RWY 1", DtppFiles.DeletedChartPdfName, procUid: 9),
 			ProcedureTestData.RecordRow("AAA", 2, "IAP", "ILS Z RWY 1", "OLDILSZ1.PDF", procUid: 9),
 		]);
 

@@ -13,6 +13,23 @@ News concerning all things FE-Buddy will be posted here with the most recent pos
 
 ---
 
+## 2026-12-01
+<!--
+PostId: 2026-12-01.1
+-->
+
+**Version 3.0.0-beta.16 Compiled!**
+
+Procedure changes ready for the FAA's new 56-day metafile following the [29OCT2026 FAA Charting Notice](https://www.faa.gov/air_traffic/flight_info/aeronav/safety_alerts/media/TERM_26-07_CN_XML_mod_useraction_where_cn_flg_is_Y.pdf)
+
+- **No double counting**: in a 56-day d-TPP cycle (like 2613), changes the FAA already reported in the previous 28-day mid-cycle no longer count as this cycle's
+- **Still listed**: `Procedure_Changes.md` keeps them, marked "Reported in the previous mid-cycle (2612)."; `Procedures.json` shows them as unchanged
+- **Deleted and re-added in the mid-cycle?** The chart is no longer listed as deleted
+
+Check it out [HERE](https://github.com/Nikolai558/FE-BUDDY/releases/tag/3.0.0-beta.16)!!!
+
+---
+
 ## 2026-10-31
 <!--
 PostId: 2026-10-31.1

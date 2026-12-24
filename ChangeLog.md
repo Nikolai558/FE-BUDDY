@@ -21,6 +21,13 @@ FE-BUDDY 2.x's history is in the [2.x change log](https://github.com/Nikolai558/
 
 ---
 
+## 3.0.0
+The first stable release of FE-BUDDY 3. It's the same as 3.0.0-beta.16: nothing has changed since.
+Everything new in 3.x is listed under its pre-releases in the
+[change log](https://github.com/Nikolai558/FE-BUDDY/blob/3.0.0/ChangeLog.md).
+
+---
+
 ## 3.0.0-beta.16
 ### AIRAC Service
 - Procedure Charts: In response to the

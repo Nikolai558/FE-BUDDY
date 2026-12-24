@@ -13,6 +13,23 @@ News concerning all things FE-Buddy will be posted here with the most recent pos
 
 ---
 
+## 2026-12-24
+<!--
+PostId: 2026-12-24.1
+-->
+
+**Version 3.0.0 Compiled!**
+
+FE-Buddy 3 is stable
+
+- **The first stable release of FE-Buddy 3**: the same as 3.0.0-beta.16, with nothing changed since
+- **On the Stable update channel, or still on 2.x?** 3.0.0 is now offered to you too
+- **What's new in 3.x?** It's all in the [change log](ChangeLog.md), under the pre-releases
+
+Check it out [HERE](https://github.com/Nikolai558/FE-BUDDY/releases/tag/3.0.0)!!!
+
+---
+
 ## 2026-12-01
 <!--
 PostId: 2026-12-01.1
